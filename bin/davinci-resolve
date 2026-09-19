@@ -66,5 +66,15 @@ unset GDK_SCALE
 # panel properly; if that will not run, uncommenting this skips the gate.
 # export DAVINCI_PANELS_NO_FIRMWARE_CHECK=1
 
+# Video Clean Feed placement. XWayland's X11 output layout does not match
+# Hyprland's, so the clean feed lands on the wrong monitor at the wrong size;
+# resolve-cleanfeed moves it to the output Resolve asked for. It is given this
+# shell's PID, which `exec` hands to Resolve, so it exits when Resolve does.
+cleanfeed=$(dirname "$(readlink -f "$0")")/resolve-cleanfeed
+[[ -x $cleanfeed ]] || cleanfeed=$(command -v resolve-cleanfeed)
+if [[ -n $cleanfeed && -z ${RESOLVE_NO_CLEANFEED:-} ]]; then
+  "$cleanfeed" "$$" </dev/null >/dev/null 2>&1 &
+fi
+
 cd /opt/resolve || exit 1
 exec /opt/resolve/bin/resolve "$@"

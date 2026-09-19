@@ -22,6 +22,7 @@ the 21.1 upgrade — see [Upgrading](#upgrading) for what changed.
 | Modal dialogs trap the mouse pointer | Hyprland focus-follows-mouse vs. Resolve's dialogs |
 | Dialogs steal focus / swallow clicks | Omarchy pins `stay_focused` on *every* Resolve window |
 | UI wildly over/undersized on HiDPI | Qt5 picks an integer scale from physical DPI |
+| Video Clean Feed on the wrong monitor, off-edge, wrong size | XWayland's X11 output layout differs from Hyprland's |
 
 ## Quick start
 
@@ -291,6 +292,68 @@ primary X screen, not the monitor the window is on. Use
 
 ---
 
+### Video Clean Feed
+
+**Workspace → Video Clean Feed → *output*** appears to do nothing, or puts the
+feed on the wrong monitor, hanging off its edge at the wrong size. Resolve is
+not at fault: it opens the feed as a borderless X11 window (class and title
+`resolve`, type `TOOLTIP`) and asks for the chosen output's exact X11 geometry.
+The problem is that XWayland's X11 layout is not Hyprland's layout. With
+`force_zero_scaling` and mixed monitor scales, XWayland lays the outputs side by
+side at native size in its own order:
+
+```sh
+DISPLAY=:0 xrandr --listmonitors          # X11 layout Resolve sees
+hyprctl monitors -j | jq -r '.[] | "\(.name) \(.x),\(.y) scale \(.scale)"'
+```
+
+Measured here: X11 has HDMI-A-1 at `0,0`, DP-1 at `3840,0`, DP-2 at `7680,0`,
+while Hyprland has DP-1 at `2560,0`, DP-2 at `5120,0`, HDMI-A-1 at `8128,126`.
+Asking for HDMI-A-1 therefore landed the feed on DP-1, half off-screen at
+1920x1080. No static window rule can fix it: the target depends on which output
+you pick in Resolve.
+
+[`bin/resolve-cleanfeed`](bin/resolve-cleanfeed) watches for the feed window,
+reads the output Resolve *requested* from its `WM_NORMAL_HINTS` (Resolve's own
+request, never the live X11 position, which Hyprland rewrites), retitles it
+`Resolve Clean Feed`, and moves it to that monitor's active workspace
+fullscreen. Switching outputs in Resolve is followed; **None** just unmaps it.
+Focus is not moved, except that Hyprland focuses a window made fullscreen on the
+workspace you are currently focused on — send the feed to a monitor you are not
+working on. The X11 buffer stays at the output's native size (3840x2160 on a
+4K panel), so the feed is 1:1 with the panel's pixels.
+
+Two guards come from a real failure. When switching outputs, Resolve moves its
+own window, and that move goes through the same broken translation, so the feed
+can briefly drift onto another monitor. The first version made it fullscreen
+straight after asking Hyprland to move it; the move had not landed, and the feed
+went fullscreen over the **main Resolve window** instead, knocking that window
+out of fullscreen too. The helper now:
+
+- makes the feed fullscreen only once it is verifiably on the requested monitor,
+  retrying on the next pass (every 0.5 s) otherwise;
+- never places it on the monitor holding the main Resolve window — Resolve greys
+  that output out, so it is never a genuine target.
+
+Every decision is logged, which is the first thing to read if the feed ever
+misbehaves:
+
+```sh
+cat "$XDG_RUNTIME_DIR/resolve-cleanfeed.log"
+```
+
+The launcher wrapper starts it with Resolve's PID and it exits with Resolve:
+
+```sh
+install -Dm755 bin/resolve-cleanfeed ~/.local/bin/resolve-cleanfeed
+RESOLVE_CLEANFEED_DEBUG=1 resolve-cleanfeed    # run by hand, logging decisions
+RESOLVE_NO_CLEANFEED=1 davinci-resolve         # launch without it
+```
+
+It uses Hyprland 0.56's Lua dispatchers (`hl.dsp.window.move` /
+`hl.dsp.window.fullscreen` with `window = 'address:0x…'`), so it needs 0.56 or
+later, plus `jq`, `xdotool`, `xprop` and `xrandr`.
+
 ## Upgrading
 
 Run this first, every time, after `davinci-resolve-studio` changes version:
@@ -359,7 +422,8 @@ in Resolve's Linux build and there is no workaround from outside the binary.
 | --- | --- |
 | `install.sh` | Installs the repair script + pacman hook, then applies fixes |
 | `bin/omarchy-resolve-fix` | Idempotent repair; `--check` to audit, `--user` to set owner |
-| `bin/davinci-resolve` | Launcher wrapper: pins `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE` |
+| `bin/davinci-resolve` | Launcher wrapper: pins `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE`, starts `resolve-cleanfeed` |
+| `bin/resolve-cleanfeed` | Moves Video Clean Feed to the monitor Resolve asked for, fullscreen |
 | `hypr/davinci-resolve.lua` | Hyprland window rules (backports PRs #6919 and #9508) |
 | `aur/` | Building the AUR package by hand, and the local PKGBUILD patch |
 

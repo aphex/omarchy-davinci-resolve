@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# resolve-cleanfeed -- put DaVinci Resolve's Video Clean Feed on the right
+# monitor under Hyprland.
+#
+# Resolve opens the clean feed as a borderless X11 window (class/title
+# "resolve", type TOOLTIP) and asks for the chosen output's exact X11 geometry,
+# e.g. 0,0 3840x2160 for HDMI-A-1. XWayland's X11 layout does not match
+# Hyprland's (force_zero_scaling + mixed monitor scales, different output
+# order), so Hyprland drops the window on the wrong monitor, off-edge and at
+# the wrong size.
+#
+# This watches for that window, reads which output Resolve ASKED for from the
+# window's WM_NORMAL_HINTS (Resolve's own request -- never the live X11
+# position, which Hyprland rewrites), and moves it to that monitor's active
+# workspace fullscreen. Focus is not touched. Switching outputs in Resolve is
+# followed; "None" simply unmaps the window.
+#
+#   resolve-cleanfeed [PID]   exit when PID exits (the wrapper passes Resolve's)
+#   RESOLVE_CLEANFEED_DEBUG=1 also log decisions to stderr
+#
+# Every decision is logged to $XDG_RUNTIME_DIR/resolve-cleanfeed.log.
+#
+# Safety: the feed is never made fullscreen on the monitor that holds the main
+# Resolve window (Resolve greys that output out, so it is never a real target),
+# and it is only made fullscreen once it is verifiably on the requested monitor.
+
+set -u
+export DISPLAY=${DISPLAY:-:0}
+watch_pid=${1:-}
+title="Resolve Clean Feed"
+log_file="${XDG_RUNTIME_DIR:-/tmp}/resolve-cleanfeed.log"
+debug() {
+  local line
+  line="$(date +%T.%3N) $*"
+  echo "$line" >>"$log_file"
+  [[ ${RESOLVE_CLEANFEED_DEBUG:-} ]] && echo "resolve-cleanfeed: $line" >&2
+  return 0
+}
+
+for cmd in hyprctl jq xdotool xprop xrandr; do
+  command -v "$cmd" >/dev/null || { echo "resolve-cleanfeed: missing $cmd" >&2; exit 1; }
+done
+
+# One instance per session.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/resolve-cleanfeed.lock"
+flock -n 9 || { debug "already running"; exit 0; }
+
+# X11 output whose origin and size equal the requested geometry, or nothing.
+output_for() { # x y w h
+  xrandr --listmonitors 2>/dev/null | awk -v x="$1" -v y="$2" -v w="$3" -v h="$4" '
+    match($3, /^([0-9]+)\/[0-9]+x([0-9]+)\/[0-9]+\+([0-9]+)\+([0-9]+)$/, m) &&
+      m[1] == w && m[2] == h && m[3] == x && m[4] == y { print $NF; exit }'
+}
+
+# Resolve's requested geometry from WM_NORMAL_HINTS: "x y w h".
+requested_geometry() {
+  xprop -id "$1" WM_NORMAL_HINTS 2>/dev/null | awk '
+    /user specified location:/ { gsub(/,/, ""); x = $4; y = $5 }
+    /user specified size:/     { w = $4; h = $6 }
+    END { if (x != "" && w != "") print x, y, w, h }'
+}
+
+is_cleanfeed_type() {
+  xprop -id "$1" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q _NET_WM_WINDOW_TYPE_TOOLTIP
+}
+
+# Hyprland monitor currently holding the window at $1 (via its workspace).
+window_monitor() {
+  local ws
+  ws=$(hyprctl -j clients | jq -r --arg a "$1" '.[] | select(.address == $a) | .workspace.name')
+  [[ -n $ws ]] && hyprctl -j workspaces | jq -r --arg w "$ws" '.[] | select(.name == $w) | .monitor'
+}
+
+window_fullscreen() {
+  hyprctl -j clients | jq -r --arg a "$1" '.[] | select(.address == $a) | .fullscreen'
+}
+
+# Monitor of the main Resolve window ("DaVinci Resolve[ Studio] - <project>").
+main_monitor() {
+  local addr
+  addr=$(hyprctl -j clients | jq -r 'first(.[] | select(.class == "resolve" and
+    (.title | test("^DaVinci Resolve( Studio)? - "))) | .address) // empty')
+  [[ -n $addr ]] && window_monitor "$addr"
+}
+
+place() { # address target-monitor
+  local addr=$1 mon=$2 ws cur fs main
+  main=$(main_monitor)
+  if [[ $mon == "$main" ]]; then
+    debug "$addr: target $mon holds the main Resolve window -- refusing"
+    return
+  fi
+  cur=$(window_monitor "$addr")
+  [[ -n $cur ]] || return
+  if [[ $cur != "$mon" ]]; then
+    ws=$(hyprctl -j monitors | jq -r --arg m "$mon" '.[] | select(.name == $m) | .activeWorkspace.name')
+    [[ -n $ws ]] || { debug "monitor $mon not found in Hyprland"; return; }
+    debug "$addr: on $cur, requested $mon -> workspace $ws"
+    hyprctl dispatch "hl.dsp.window.move({ workspace = '$ws', follow = false, window = 'address:$addr' })" >/dev/null
+    cur=$(window_monitor "$addr")
+    if [[ $cur != "$mon" ]]; then
+      debug "$addr: move did not land (on $cur), retrying next pass"
+      return
+    fi
+  fi
+  fs=$(window_fullscreen "$addr")
+  if [[ $fs == 0 ]]; then
+    debug "$addr: on $mon, making fullscreen"
+    hyprctl dispatch "hl.dsp.window.fullscreen({ mode = 'fullscreen', window = 'address:$addr' })" >/dev/null
+  fi
+}
+
+while :; do
+  [[ -n $watch_pid && ! -e /proc/$watch_pid ]] && exit 0
+  # xdotool's --class/--name pick which field the ONE pattern is matched against
+  for wid in $(xdotool search --onlyvisible --class '^resolve$' 2>/dev/null); do
+    name=$(xdotool getwindowname "$wid" 2>/dev/null)
+    [[ $name == resolve || $name == "$title" ]] || continue
+    is_cleanfeed_type "$wid" || continue
+    geom=$(requested_geometry "$wid") || continue
+    [[ -n $geom ]] || continue
+    # shellcheck disable=SC2086
+    mon=$(output_for $geom)
+    [[ -n $mon ]] || continue            # not output-sized: a popup, not the feed
+    # Hyprland reads _NET_WM_NAME; `xdotool set_window --name` only sets WM_NAME
+    [[ $name == "$title" ]] || xprop -id "$wid" -f _NET_WM_NAME 8u -set _NET_WM_NAME "$title"
+    addr=$(hyprctl -j clients | jq -r --arg t "$title" --argjson p "$(xdotool getwindowpid "$wid" 2>/dev/null || echo 0)" \
+      'first(.[] | select(.title == $t and ($p == 0 or .pid == $p)) | .address) // empty')
+    [[ -n $addr ]] && place "$addr" "$mon"
+  done
+  sleep 0.5
+done
