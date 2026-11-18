@@ -2,9 +2,11 @@
 --
 -- Verified against Omarchy 4.5.0, Hyprland 0.56.2, Resolve Studio 21.2.
 --
--- Append to ~/.config/hypr/hyprland.lua -- user config loads after Omarchy's
--- defaults, and a later rule of the same type wins -- then `hyprctl reload`
--- and check `hyprctl configerrors` (silence is good).
+-- Installed by install-user.sh to ~/.config/hypr/davinci-resolve.lua and
+-- loaded by require("hypr.davinci-resolve") at the end of hyprland.lua. User
+-- config loads after Omarchy's defaults, and a later rule of the same type
+-- wins. Edit this copy in the repo and re-run install-user.sh; the installed
+-- copy is overwritten.
 
 -- ---------------------------------------------------------------------------
 -- Focus: drop stay_focused.

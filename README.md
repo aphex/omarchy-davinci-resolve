@@ -52,9 +52,39 @@ if anything is broken):
 omarchy-resolve-fix --check
 ```
 
-The Hyprland and Qt scaling fixes are per-user and are **not** installed by
-`install.sh`; see [Window rules](#window-rules-modal-dialogs-trapping-the-pointer)
-and [HiDPI scaling](#hidpi-scaling) below.
+`install.sh` then runs [`install-user.sh`](install-user.sh) as you, for the
+per-user half:
+
+| Installed to | What |
+| --- | --- |
+| `~/.local/bin/davinci-resolve` | Launcher wrapper ([HiDPI scaling](#hidpi-scaling)) |
+| `~/.local/bin/resolve-cleanfeed` | [Video Clean Feed](#video-clean-feed) placement |
+| `~/.local/bin/resolve-settle` | [Dual-screen placement](#dual-screen-placement) |
+| `~/.local/share/applications/DaVinciResolve.desktop` | Launcher entry pointed at the wrapper |
+| `~/.config/hypr/davinci-resolve.lua` | [Window rules](#window-rules-dialogs-trapping-the-pointer-stealing-focus-eating-clicks) |
+
+It also adds a single `require("hypr.davinci-resolve")` line at the end of
+`~/.config/hypr/hyprland.lua`, then reloads Hyprland and fails if
+`hyprctl configerrors` reports anything. Changed files are backed up as
+`<file>.bak.<epoch>`.
+
+**Before installing, set your monitors.** The dual-screen rules match displays
+by description, and the defaults are this machine's. Edit
+`resolve_main_monitor` in `hypr/davinci-resolve.lua` and `MAIN_DESC` /
+`SECOND_DESC` in `bin/resolve-settle`.
+
+**To pick up changes later**, `git pull` and re-run the per-user half. No sudo
+needed, and it is safe to repeat:
+
+```sh
+bash install-user.sh
+```
+
+Edit the copies in this repo, not the installed ones; `install-user.sh`
+overwrites `~/.config/hypr/davinci-resolve.lua` and the scripts. If you pasted
+Resolve rules into `hyprland.lua` or bound `resolve-settle` in `bindings.lua` by
+hand from an older version of this repo, it warns, because they would now apply
+twice. Delete the pasted copies.
 
 ---
 
@@ -213,10 +243,10 @@ Omarchy's config but *not* from a user one: the rules that act on that tag live
 in `default/hypr/apps/system.lua`, already evaluated by the time user config
 loads. Setting the geometry directly sidesteps the ordering.
 
-Append [`hypr/davinci-resolve.lua`](hypr/davinci-resolve.lua) to
-`~/.config/hypr/hyprland.lua` — user config loads after Omarchy's defaults, and
-a later rule of the same type wins, which is what lets it neutralise Omarchy's —
-then `hyprctl reload` and verify with `hyprctl configerrors` (silence is good).
+All of these rules live in [`hypr/davinci-resolve.lua`](hypr/davinci-resolve.lua),
+which `install-user.sh` loads from the end of `~/.config/hypr/hyprland.lua`.
+User config loads after Omarchy's defaults, and a later rule of the same type
+wins, which is what lets it neutralise Omarchy's.
 
 `stay_focused` is a valid key in Hyprland's Lua config API as of 0.56.2.
 Delete that rule once an Omarchy release ships PR #9508. The file also binds
@@ -254,22 +284,10 @@ every other window, and its logical workspace collapses to 1920x1080 instead of
 2560x1440.
 
 [`bin/davinci-resolve`](bin/davinci-resolve) pins the platform to `xcb` and sets
-`QT_SCALE_FACTOR` from the Hyprland scale of the display Resolve runs on:
-
-```sh
-install -Dm755 bin/davinci-resolve ~/.local/bin/davinci-resolve
-```
-
-Then point a user desktop entry at it. Copy the packaged one and change only
-`Exec=`, keeping `StartupWMClass=resolve` so the window rules still match:
-
-```sh
-sed 's|^Exec=.*|Exec='"$HOME"'/.local/bin/davinci-resolve %u|' \
-  /usr/share/applications/DaVinciResolve.desktop \
-  > ~/.local/share/applications/DaVinciResolve.desktop
-update-desktop-database ~/.local/share/applications
-```
-
+`QT_SCALE_FACTOR` from the Hyprland scale of the display Resolve runs on.
+`install-user.sh` installs it to `~/.local/bin` and writes a user desktop entry
+that is a copy of the packaged one with only `Exec=` changed. It keeps
+`StartupWMClass=resolve`, so the window rules still match.
 `~/.local/share/applications` takes precedence over `/usr/share/applications`,
 so the override survives package upgrades.
 
@@ -366,7 +384,6 @@ cat "$XDG_RUNTIME_DIR/resolve-cleanfeed.log"
 The launcher wrapper starts it with Resolve's PID and it exits with Resolve:
 
 ```sh
-install -Dm755 bin/resolve-cleanfeed ~/.local/bin/resolve-cleanfeed
 RESOLVE_CLEANFEED_DEBUG=1 resolve-cleanfeed    # run by hand, logging decisions
 RESOLVE_NO_CLEANFEED=1 davinci-resolve         # launch without it
 ```
@@ -414,7 +431,6 @@ hyprctl monitors -j | jq -r '.[] | "\(.name)  \(.description)"'
   `RESOLVE_MAIN_DESC` / `RESOLVE_SECOND_DESC` per launch
 
 ```sh
-install -Dm755 bin/resolve-settle ~/.local/bin/resolve-settle
 resolve-settle                   # settle now (what SUPER+ALT+R runs)
 RESOLVE_NO_SETTLE=1 davinci-resolve   # launch without the watcher
 cat "$XDG_RUNTIME_DIR/resolve-settle.log"
@@ -495,7 +511,8 @@ in Resolve's Linux build and there is no workaround from outside the binary.
 
 | Path | Purpose |
 | --- | --- |
-| `install.sh` | Installs the repair script + pacman hook, then applies fixes |
+| `install.sh` | Installs the repair script + pacman hook, applies fixes, then runs `install-user.sh` |
+| `install-user.sh` | Per-user half: launcher, helpers, desktop entry, Hyprland rules (re-run after `git pull`) |
 | `bin/omarchy-resolve-fix` | Idempotent repair; `--check` to audit, `--user` to set owner |
 | `bin/davinci-resolve` | Launcher wrapper: pins `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE`, starts `resolve-cleanfeed` and `resolve-settle` |
 | `bin/resolve-cleanfeed` | Moves Video Clean Feed to the monitor Resolve asked for, fullscreen |
