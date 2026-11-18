@@ -6,9 +6,10 @@
 # and both are undone by every package upgrade, which is why this is
 # idempotent and wired to a pacman hook.
 #
-#   1. /opt/resolve/Extras and /opt/resolve/Fairlight are never created.
-#      They live under root-owned /opt/resolve, so Resolve -- running as your
-#      user -- cannot create them and fails on every launch:
+#   1. /opt/resolve/Extras and /opt/resolve/Fairlight are not writable.
+#      Older AUR builds never created them; since 21.1.1 the package creates
+#      them, but root-owned. Either way Resolve -- running as your user --
+#      cannot write there and fails on every launch:
 #        "Failed to initialize DDM: failed to create storage dir
 #         '/opt/resolve/Extras' (Permission denied)"  ->  "DDM init failed."
 #        "mkdir failed for directory '/opt/resolve/Fairlight' (errno 13)"

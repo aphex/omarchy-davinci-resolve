@@ -1,0 +1,27 @@
+diff --git i/PKGBUILD w/PKGBUILD
+index 5fdfa85..f8ebf42 100644
+--- i/PKGBUILD
++++ w/PKGBUILD
+@@ -87,14 +87,14 @@ prepare() {
+     sed -i "s|RESOLVE_INSTALL_LOCATION|/opt/${_pkgname}|g" "${_file}"
+   done < <(find . -type f '(' -name "*.desktop" -o -name "*.directory" -o -name "*.directory" -o -name "*.menu" ')' -print0)
+ 
+-  rm squashfs-root/libs/libglib-2.0.so.0{,.8200.4} \
+-     squashfs-root/libs/libgio-2.0.so.0{,.8200.4} \
+-     squashfs-root/libs/libgmodule-2.0.so.0{,.8200.4} \
+-     squashfs-root/libs/libgobject-2.0.so.0{,.8200.4} \
+-     squashfs-root/libs/libc++.so.1{,.0} \
+-     squashfs-root/libs/libc++abi.so.1{,.0}
+-  ln -s "../BlackmagicRAWPlayer/BlackmagicRawAPI" "squashfs-root/bin/"
+-  ln -s -t squashfs-root/libs/ \
++  rm -f squashfs-root/libs/libglib-2.0.so* \
++        squashfs-root/libs/libgio-2.0.so* \
++        squashfs-root/libs/libgmodule-2.0.so* \
++        squashfs-root/libs/libgobject-2.0.so* \
++        squashfs-root/libs/libc++.so* \
++        squashfs-root/libs/libc++abi.so*
++  ln -sf "../BlackmagicRAWPlayer/BlackmagicRawAPI" "squashfs-root/bin/"
++  ln -sf -t squashfs-root/libs/ \
+     /usr/lib/lib{glib,gio,gmodule,gobject}-2.0.so.0 \
+     /usr/lib/libgdk_pixbuf-2.0.so.0 \
+     /usr/lib/lib{c++,c++abi}.so.1

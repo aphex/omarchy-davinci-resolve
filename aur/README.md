@@ -1,48 +1,76 @@
 # Building the AUR package by hand
 
-The AUR `davinci-resolve-studio` PKGBUILD trails Blackmagic's releases — when
-21.1 shipped, the AUR was still pinned to 21.0.4 — so upgrading means bumping
-`pkgver` and the checksum yourself. yay wipes and re-clones its cache directory
-on every update, so those edits do not survive; that is why the patch lives
-here instead.
+The AUR `davinci-resolve-studio` package needs Blackmagic's zip dropped into
+its build directory by hand, since the download sits behind a registration
+form. Sometimes the PKGBUILD also trails Blackmagic's releases: when 21.1
+shipped the AUR was still pinned to 21.0.4, so `pkgver` and the checksum had to
+be bumped by hand. For 21.2 the AUR was already current (`962222b`,
+`Updated package davinci-resolve-studio 21.2-1`) and only the library-glob fix
+below was needed.
 
-[`pkgbuild-21.1.patch`](pkgbuild-21.1.patch) is the diff against AUR commit
-`26f7d83` (`Updated package davinci-resolve-studio 21.0.4-1`).
+yay wipes and re-clones its cache directory on every update, so local edits do
+not survive. That is why the patch lives here.
+
+[`pkgbuild-21.2.patch`](pkgbuild-21.2.patch) is the diff against AUR commit
+`962222b`.
 
 ## Recipe
 
-1. Download the Linux installer zip from Blackmagic — it needs a registration
-   form, so it cannot be fetched automatically — and drop it in the build dir
-   as `DaVinci_Resolve_Studio_<version>_Linux.zip`.
+Work in yay's checkout, `~/.cache/yay/davinci-resolve-studio`, or a fresh
+`git clone https://aur.archlinux.org/davinci-resolve-studio.git`.
 
-2. Bump `pkgver`, then replace the **first** `sha256sums` entry with the real
-   hash of that zip:
+1. Update the checkout and apply the patch:
 
    ```sh
-   sha256sum DaVinci_Resolve_Studio_21.1_Linux.zip
+   git pull --ff-only
+   git apply /path/to/this/repo/aur/pkgbuild-21.2.patch
    ```
 
-   Verified for 21.1:
-   `06e9ac88060a95d81908f3ca334b0464e6d9a82761b4cb9654ad54aee802ff97`
+2. Download the Linux zip from Blackmagic and put it in the build dir as
+   `DaVinci_Resolve_Studio_<version>_Linux.zip`. A hard link avoids a second
+   11 GB copy:
 
-   The second entry is for `davinci-control-panels-setup.sh` and does not
-   change between Resolve releases.
+   ```sh
+   ln ~/Downloads/DaVinci_Resolve_Studio_21.2_Linux.zip .
+   ```
 
-3. Confirm the sources validate *before* committing to a ~20 minute build:
+   If the AUR is behind, bump `pkgver` and replace the **first** `sha256sums`
+   entry with `sha256sum` of the zip. The second entry is for
+   `davinci-control-panels-setup.sh` and does not change between releases.
+
+   Verified hashes:
+
+   | Version | sha256 |
+   | --- | --- |
+   | 21.2   | `6f90643d81c9db57f248d910ce1ec55247779f3e07123e719bafd84dec6c4a2d` |
+   | 21.1.1 | `d4f87af1a28a283bba7d824684402b7447f922e5b8f68d56d131732ea12790a5` |
+   | 21.1   | `06e9ac88060a95d81908f3ca334b0464e6d9a82761b4cb9654ad54aee802ff97` |
+
+3. Confirm the sources validate *before* starting a 20-minute build:
 
    ```sh
    makepkg -f --verifysource
    ```
 
-4. Build and install, then clean up (see below).
+4. Build, then install with Resolve closed. The pacman hook re-applies
+   `omarchy-resolve-fix` as part of the install:
+
+   ```sh
+   makepkg -f
+   sudo pacman -U davinci-resolve-studio-21.2-1-x86_64.pkg.tar.zst
+   omarchy-resolve-fix --check
+   ```
+
+   `makepkg` stops at once with `Missing dependencies: -> patchelf` if
+   `patchelf` has been removed since the last build (an orphan cleanup will do
+   it). Run `sudo pacman -S --needed patchelf` to put it back.
 
 ## Two traps
 
 **The checksum array.** Writing `sha256sums=('SKIP','<hash>'` produces a single
-element `SKIP,<hash>` — bash does not split on the comma — which is neither
-`SKIP` nor a valid hash, so the build only proceeds under `--skipinteg` and the
-zip is never verified at all. Either give the real hash (preferred, it catches a
-truncated download) or `'SKIP'` alone on its own line. Check what you actually
+element, `SKIP,<hash>`, because bash does not split on the comma. That is
+neither `SKIP` nor a valid hash, so the build only proceeds under
+`--skipinteg` and the zip is never verified at all. Check what you actually
 wrote:
 
 ```sh
@@ -50,24 +78,26 @@ wrote:
 ```
 
 **The bundled-library globs.** Upstream's `prepare()` removes Resolve's bundled
-glib and libc++ by exact filename, including the soversion:
+glib and libc++ by exact filename, including the soversion (`.6800.4` in
+21.0.4, `.8200.4` in 21.2):
 
 ```sh
-rm squashfs-root/libs/libglib-2.0.so.0{,.6800.4}
+rm squashfs-root/libs/libglib-2.0.so.0{,.8200.4}
 ```
 
 That breaks the moment Blackmagic bumps the bundled glib, which is what the
-patch fixes — `rm -f ...so*` is version-agnostic, and `ln -sf` makes the
+patch fixes: `rm -f ...so*` works whatever the version, and `ln -sf` makes the
 relinking idempotent on a re-run.
 
 ## Cleanup
 
 `makepkg` leaves `src/` (the unpacked `.run`) and `pkg/` (the staging tree)
-behind — 39 GB for Resolve 21.1. Both are regenerable from the zip:
+behind, about 39 GB together. Both are regenerable from the zip:
 
 ```sh
 rm -rf src pkg
 ```
 
-Keep the zip (re-downloading needs the registration form again) and the built
-`.pkg.tar.zst` (lets you reinstall without a rebuild).
+Keep the zip (re-downloading means filling in the registration form again) and
+the built `.pkg.tar.zst`. The previous release's package is your rollback:
+`sudo pacman -U davinci-resolve-studio-<old>-x86_64.pkg.tar.zst`.

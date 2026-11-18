@@ -76,5 +76,14 @@ if [[ -n $cleanfeed && -z ${RESOLVE_NO_CLEANFEED:-} ]]; then
   "$cleanfeed" "$$" </dev/null >/dev/null 2>&1 &
 fi
 
+# Dual-screen placement: resolve-settle watches for Resolve's windows and puts
+# each on its assigned monitor as it appears (see that script for why rules
+# alone cannot). Same PID hand-off as the clean feed helper.
+settle=$(dirname "$(readlink -f "$0")")/resolve-settle
+[[ -x $settle ]] || settle=$(command -v resolve-settle)
+if [[ -n $settle && -z ${RESOLVE_NO_SETTLE:-} ]]; then
+  "$settle" --watch "$$" </dev/null >/dev/null 2>&1 &
+fi
+
 cd /opt/resolve || exit 1
 exec /opt/resolve/bin/resolve "$@"

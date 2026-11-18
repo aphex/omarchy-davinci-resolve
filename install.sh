@@ -35,9 +35,9 @@ echo "  installed /usr/local/bin/omarchy-resolve-fix"
 install -d /etc/pacman.d/hooks
 cat > /etc/pacman.d/hooks/99-davinci-resolve-fix.hook <<HOOK
 # Re-apply the DaVinci Resolve fixes after any package operation that would
-# undo them. The AUR package does not create /opt/resolve/{Extras,Fairlight}
-# and does not link the panel API libraries into /usr/lib64, so both are lost
-# on every upgrade. See: https://github.com/basecamp/omarchy/issues/437
+# undo them. The AUR package leaves /opt/resolve/{Extras,Fairlight,.license}
+# root-owned and does not link the panel API libraries into /usr/lib64, so
+# both are lost on every upgrade. See: https://github.com/basecamp/omarchy/issues/437
 
 [Trigger]
 Operation = Install

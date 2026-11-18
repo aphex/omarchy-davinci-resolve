@@ -5,11 +5,11 @@ Hyprland. Everything here came out of debugging a working install that had
 four separate problems, three of which fail **silently** — Resolve starts,
 looks fine, and simply never tells you that a feature is missing.
 
-Tested on Omarchy 4.0.3, Hyprland 0.56.2, DaVinci Resolve Studio 21.1
-build 17 (`davinci-resolve-studio` 21.1-1 from the AUR), RTX 4070 Ti SUPER
-on `nvidia-open-dkms` 610.57.04, with a DaVinci Resolve Mini Panel.
-Originally written against Omarchy 4.0.1 / Resolve 21.0.4 and re-verified on
-the 21.1 upgrade — see [Upgrading](#upgrading) for what changed.
+Tested on Omarchy 4.5.0, Hyprland 0.56.2, DaVinci Resolve Studio 21.2
+(`davinci-resolve-studio` 21.2-1 from the AUR), RTX 4070 Ti SUPER, with a
+DaVinci Resolve Mini Panel. Originally written against Omarchy 4.0.1 /
+Resolve 21.0.4 and re-verified on the 21.1 and 21.2 upgrades. See
+[Upgrading](#upgrading) for what changed.
 
 ## What it fixes
 
@@ -23,6 +23,8 @@ the 21.1 upgrade — see [Upgrading](#upgrading) for what changed.
 | Dialogs steal focus / swallow clicks | Omarchy pins `stay_focused` on *every* Resolve window |
 | UI wildly over/undersized on HiDPI | Qt5 picks an integer scale from physical DPI |
 | Video Clean Feed on the wrong monitor, off-edge, wrong size | XWayland's X11 output layout differs from Hyprland's |
+| Fusion pick whip blurs and darkens the whole screen, then leaves a gray rectangle | Hyprland blur and border on Resolve's transparent drag overlay |
+| Dual-screen window lands on the wrong monitor; main window jumps | Same layout mismatch, plus floating windows honouring Resolve's X11 moves |
 
 ## Quick start
 
@@ -99,8 +101,10 @@ panel's six interfaces.
 
 ### 2. DDM is dead, so no AI features
 
-`/opt/resolve/Extras` is never created, and it lives under root-owned
-`/opt/resolve`, so Resolve — running as your user — cannot create it:
+`/opt/resolve/Extras` must be writable by your user, and the package leaves it
+root-owned. Older AUR builds did not create it at all; since 21.1.1 the
+package creates it, but owned by root. Either way Resolve, running as your
+user, cannot write there:
 
 ```
 Failed to initialize DDM: failed to create storage dir '/opt/resolve/Extras'
@@ -138,7 +142,8 @@ Setup application option enabled in the installer.
 
 ### 3. Fairlight scratch directory
 
-Same shape, smaller blast radius. `/opt/resolve/Fairlight` is never created:
+Same shape, smaller blast radius. `/opt/resolve/Fairlight` is missing or
+root-owned:
 
 ```
 mkdir failed for directory '/opt/resolve/Fairlight' (errno 13)
@@ -160,9 +165,8 @@ Not a packaging bug — a compositor interaction, and there are two layers to it
 cursor back into Resolve's modal dialogs, so **Preferences → Media Storage →
 Add** becomes inescapable and the screenshot selector never receives pointer
 input. `no_follow_mouse` fixes this. That is
-[omarchy PR #6919](https://github.com/omacom/omarchy/pull/6919), merged to
-`quattro` on 2026-08-28 — but **not** in the `v4.0.3` tag, so it still has to be
-backported by hand. Check yours before assuming you have it:
+[omarchy PR #6919](https://github.com/omacom/omarchy/pull/6919), which Omarchy
+4.5 ships, so it no longer needs backporting. Check yours:
 
 ```sh
 grep no_follow_mouse /usr/share/omarchy/default/hypr/apps/davinci-resolve.lua
@@ -171,9 +175,10 @@ grep no_follow_mouse /usr/share/omarchy/default/hypr/apps/davinci-resolve.lua
 **Layer two: `stay_focused`, which is the one that actually hurts.** Omarchy's
 defaults apply `stay_focused = true` to *every* window whose class matches
 Resolve, then exempt a short allowlist of window titles. The allowlist has never
-kept up with Resolve:
+kept up with Resolve. In Omarchy 4.5 it covers the main window, Project
+Manager, Preferences, Find Directory and `Dialog`, but:
 
-- Resolve 21.1's **Project Settings** is not on it.
+- **Project Settings** is not on it.
 - Resolve's transient popups, menus and file pickers all map with the generic
   title `resolve`, so they are not on it either.
 
@@ -213,9 +218,25 @@ Append [`hypr/davinci-resolve.lua`](hypr/davinci-resolve.lua) to
 a later rule of the same type wins, which is what lets it neutralise Omarchy's —
 then `hyprctl reload` and verify with `hyprctl configerrors` (silence is good).
 
-Both `no_follow_mouse` and `stay_focused` are valid keys in Hyprland's Lua
-config API as of 0.56.2. Delete these lines once an Omarchy release ships both
-PRs.
+`stay_focused` is a valid key in Hyprland's Lua config API as of 0.56.2.
+Delete that rule once an Omarchy release ships PR #9508. The file also binds
+**SUPER+ALT+R** to `resolve-settle` (see [Dual-screen
+placement](#dual-screen-placement)); drop that line if you bind it elsewhere.
+
+**Layer four: the Fusion pick whip.** Dragging a pick whip from an expression
+blurred and darkened the entire screen, hiding the control you were aiming
+at. Fusion draws the pick-whip line on a floating, fullscreen, mostly
+transparent X11 window titled just `resolve`. Omarchy's glass style enables
+`decoration:blur` (with `brightness = 0.75`), so everything behind that window
+got frosted. With blur off, the window's 2px Hyprland border was still visible
+as a gray rectangle. The window is sized in XWayland's coordinates
+(1920x1080 or 3008x1692 here), so the rectangle doesn't line up with any
+monitor.
+
+Two rules fix it. `no_blur` goes on every Resolve window, since they are all
+opaque anyway. `border_size = 0` and `no_shadow` go on windows titled exactly
+`resolve`, which also covers Resolve's menus and popups. Dialogs with real
+titles keep their borders.
 
 ### HiDPI scaling
 
@@ -354,6 +375,51 @@ It uses Hyprland 0.56's Lua dispatchers (`hl.dsp.window.move` /
 `hl.dsp.window.fullscreen` with `window = 'address:0x…'`), so it needs 0.56 or
 later, plus `jq`, `xdotool`, `xprop` and `xrandr`.
 
+### Dual-screen placement
+
+With **Workspace → Dual Screen** on, Resolve opens a second full-size window
+for scopes, bins and similar panels. Two things go wrong:
+
+- That second window maps with the generic title `resolve`, the same title as
+  every dialog, so no window rule can pick it out. It asks for an X11 output's
+  exact geometry, and because XWayland's layout differs from Hyprland's (see
+  Video Clean Feed above), Hyprland drops it on whichever monitor has focus.
+- Omarchy floats every Resolve window. Hyprland honours a floating X11
+  client's own position requests, and Resolve sends them in XWayland
+  coordinates, so the **main** window can jump monitors when Resolve changes
+  page or toggles fullscreen.
+
+The rules in [`hypr/davinci-resolve.lua`](hypr/davinci-resolve.lua) pin the
+main window and Project Manager to the main monitor, tile the two big windows
+(so the workspace owns their geometry, not Resolve), and suppress Resolve's
+own fullscreen and activate requests for them. **SUPER+F** still toggles
+fullscreen by hand.
+
+[`bin/resolve-settle`](bin/resolve-settle) does what a rule cannot. It finds
+the second window from its X11 hints (NORMAL type, not transient, requesting
+exactly an output's geometry), retitles it `Resolve Second Screen` so the rules
+match it, and puts each big window fullscreen on its monitor. The launch
+wrapper runs it as a watcher tied to Resolve's PID, and **SUPER+ALT+R** runs it
+once to put everything back.
+
+Monitors are matched by Hyprland *description*, never port name, because the
+ports reshuffle across reboots. Set your own in both places:
+
+```sh
+hyprctl monitors -j | jq -r '.[] | "\(.name)  \(.description)"'
+```
+
+- `resolve_main_monitor` in `hypr/davinci-resolve.lua`
+- `MAIN_DESC` / `SECOND_DESC` in `bin/resolve-settle`, or
+  `RESOLVE_MAIN_DESC` / `RESOLVE_SECOND_DESC` per launch
+
+```sh
+install -Dm755 bin/resolve-settle ~/.local/bin/resolve-settle
+resolve-settle                   # settle now (what SUPER+ALT+R runs)
+RESOLVE_NO_SETTLE=1 davinci-resolve   # launch without the watcher
+cat "$XDG_RUNTIME_DIR/resolve-settle.log"
+```
+
 ## Upgrading
 
 Run this first, every time, after `davinci-resolve-studio` changes version:
@@ -386,6 +452,15 @@ stat -c '%U %n' /opt/resolve /opt/resolve/Extras /opt/resolve/.license
 
 A blanket `chown -R` on `/opt/resolve` is broader than anything here needs;
 `omarchy-resolve-fix` touches only the three directories that must be writable.
+
+**What the 21.2 upgrade changed.** Nothing in this repo broke. The AUR had
+21.2-1 on release, so no `pkgver` bump was needed, but its PKGBUILD still
+removes the bundled glib by exact soversion, so the glob patch still applies
+(see [`aur/README.md`](aur/README.md)). Omarchy 4.5 now ships
+`no_follow_mouse`, so that part of the window rules was dropped; its
+`stay_focused` allowlist still misses Project Settings and the generic
+`resolve` popups, so that override stays. The Fusion pick-whip blur and gray
+rectangle (Layer four above) turned up on this pass.
 
 **What the 21.1 upgrade did not break.** The panel API symlinks point *into*
 `/opt/resolve/libs`, so they kept resolving to the new 21.1 libraries with no
@@ -422,9 +497,10 @@ in Resolve's Linux build and there is no workaround from outside the binary.
 | --- | --- |
 | `install.sh` | Installs the repair script + pacman hook, then applies fixes |
 | `bin/omarchy-resolve-fix` | Idempotent repair; `--check` to audit, `--user` to set owner |
-| `bin/davinci-resolve` | Launcher wrapper: pins `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE`, starts `resolve-cleanfeed` |
+| `bin/davinci-resolve` | Launcher wrapper: pins `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE`, starts `resolve-cleanfeed` and `resolve-settle` |
 | `bin/resolve-cleanfeed` | Moves Video Clean Feed to the monitor Resolve asked for, fullscreen |
-| `hypr/davinci-resolve.lua` | Hyprland window rules (backports PRs #6919 and #9508) |
+| `bin/resolve-settle` | Puts the main and dual-screen windows on their monitors, fullscreen |
+| `hypr/davinci-resolve.lua` | Hyprland window rules: drop `stay_focused` (PR #9508), no blur/borders on overlays, dialog sizes, dual-screen placement |
 | `aur/` | Building the AUR package by hand, and the local PKGBUILD patch |
 
 ## Upstream
