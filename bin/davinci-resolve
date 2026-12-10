@@ -57,14 +57,5 @@ fi
 # stray GDK_SCALE only confuses the portal file picker.
 unset GDK_SCALE
 
-# The Resolve Mini Panel (USB 1edb:da0a) is currently rejected by the panel
-# daemon -- ~/.local/share/DaVinciResolve/logs/panel.log records
-# "Unknown panel 1296649801" (that number is ASCII 'MINI'), and Resolve logs
-# "Unsupported DaVinci Panel API Version (0.0), please update". The daemon's
-# firmware gate ("Firmware not up to date on panel %i, panel ignored") is the
-# likely cause. Try the DaVinci Control Panels Setup app first to flash the
-# panel properly; if that will not run, uncommenting this skips the gate.
-# export DAVINCI_PANELS_NO_FIRMWARE_CHECK=1
-
 cd /opt/resolve || exit 1
 exec /opt/resolve/bin/resolve "$@"
