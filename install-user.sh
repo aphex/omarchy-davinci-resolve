@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Install the per-user DaVinci Resolve fixes: the launcher wrapper, the clean
-# feed and dual-screen helpers, the desktop entry that uses the wrapper, and
-# the Hyprland window rules. Run as your own user, NOT with sudo:
+# Install the per-user DaVinci Resolve fixes: the launcher wrapper, the desktop
+# entry that uses it, and the Hyprland window rules. Run as your own user, NOT with sudo:
 #
 #   bash install-user.sh
 #
@@ -9,13 +8,13 @@
 # re-run it after `git pull` to pick up changed rules or scripts.
 #
 # Installs:
-#   ~/.local/bin/{davinci-resolve,resolve-cleanfeed,resolve-settle}
+#   ~/.local/bin/davinci-resolve
 #   ~/.local/share/applications/DaVinciResolve.desktop  (Exec -> the wrapper)
 #   ~/.config/hypr/davinci-resolve.lua                   (window rules)
 #   one require("hypr.davinci-resolve") line at the end of ~/.config/hypr/hyprland.lua
 #
 # ~/.config/hypr/davinci-resolve.lua is overwritten on every run, so edit the
-# copy in this repo (e.g. the monitor description), not the installed one.
+# copy in this repo, not the installed one.
 # Any file that changes is backed up first as <file>.bak.<epoch>.
 
 set -euo pipefail
@@ -47,7 +46,7 @@ put() { # src dest mode
 echo "Per-user Resolve fixes for $(id -un)"
 
 # --- launcher wrapper and helpers -----------------------------------------
-for f in davinci-resolve resolve-cleanfeed resolve-settle; do
+for f in davinci-resolve; do
   put "$here/bin/$f" "$bin_dir/$f" 755
 done
 
@@ -93,10 +92,14 @@ if [[ -f $hyprland_lua ]] && grep -q 'resolve_main_monitor\|stay_focused = false
   echo "  WARN    $hyprland_lua still has Resolve rules pasted in; delete them,"
   echo "          they are now loaded from $hypr_dir/davinci-resolve.lua"
 fi
-if grep -qs '"resolve-settle"' "$hypr_dir/bindings.lua"; then
-  echo "  WARN    $hypr_dir/bindings.lua binds resolve-settle; the rules file now"
-  echo "          binds SUPER+ALT+R itself, so delete that line"
-fi
+# Omarchy 4.6 handles dual-screen placement itself, so the helpers older
+# versions installed are no longer launched; remove them.
+for f in resolve-settle resolve-cleanfeed; do
+  if [[ -e $bin_dir/$f ]]; then
+    rm -f "$bin_dir/$f"
+    echo "  remove  $bin_dir/$f (no longer used)"
+  fi
+done
 
 # --- apply ----------------------------------------------------------------
 if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null; then
@@ -113,7 +116,3 @@ else
   echo "  note    Hyprland not running here; rules apply on next login"
 fi
 
-echo
-echo "Edit the monitor description in hypr/davinci-resolve.lua (resolve_main_monitor)"
-echo "and in bin/resolve-settle (MAIN_DESC / SECOND_DESC) to match:"
-echo "  hyprctl monitors -j | jq -r '.[] | \"\\(.name)  \\(.description)\"'"

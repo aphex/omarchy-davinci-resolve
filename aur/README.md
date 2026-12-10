@@ -6,7 +6,8 @@ form. Sometimes the PKGBUILD also trails Blackmagic's releases: when 21.1
 shipped the AUR was still pinned to 21.0.4, so `pkgver` and the checksum had to
 be bumped by hand. For 21.2 the AUR was already current (`962222b`,
 `Updated package davinci-resolve-studio 21.2-1`) and only the library-glob fix
-below was needed.
+below was needed. For 21.2.1 the AUR was behind again (still `962222b`, 21.2-1):
+bump `pkgver` and the first checksum, and the same patch applies unchanged.
 
 yay wipes and re-clones its cache directory on every update, so local edits do
 not survive. That is why the patch lives here.
@@ -42,6 +43,7 @@ Work in yay's checkout, `~/.cache/yay/davinci-resolve-studio`, or a fresh
 
    | Version | sha256 |
    | --- | --- |
+   | 21.2.1 | `e2c35f53e9987f9d5271da7c1d10ab4a4ff3693ad3f2b44476dee7474465b795` |
    | 21.2   | `6f90643d81c9db57f248d910ce1ec55247779f3e07123e719bafd84dec6c4a2d` |
    | 21.1.1 | `d4f87af1a28a283bba7d824684402b7447f922e5b8f68d56d131732ea12790a5` |
    | 21.1   | `06e9ac88060a95d81908f3ca334b0464e6d9a82761b4cb9654ad54aee802ff97` |
