@@ -8,6 +8,7 @@ be bumped by hand. For 21.2 the AUR was already current (`962222b`,
 `Updated package davinci-resolve-studio 21.2-1`) and only the library-glob fix
 below was needed. For 21.2.1 the AUR was behind again (still `962222b`, 21.2-1):
 bump `pkgver` and the first checksum, and the same patch applies unchanged.
+For 21.2.2 the AUR was current (`849ccce`) and the patch applied unchanged.
 
 yay wipes and re-clones its cache directory on every update, so local edits do
 not survive. That is why the patch lives here.
@@ -43,6 +44,7 @@ Work in yay's checkout, `~/.cache/yay/davinci-resolve-studio`, or a fresh
 
    | Version | sha256 |
    | --- | --- |
+   | 21.2.2 | `8cb1aea1c3d564f004a006c44c8f3fdc4f21b0cb14e8a598900a3f20e17db3cf` |
    | 21.2.1 | `e2c35f53e9987f9d5271da7c1d10ab4a4ff3693ad3f2b44476dee7474465b795` |
    | 21.2   | `6f90643d81c9db57f248d910ce1ec55247779f3e07123e719bafd84dec6c4a2d` |
    | 21.1.1 | `d4f87af1a28a283bba7d824684402b7447f922e5b8f68d56d131732ea12790a5` |
@@ -66,6 +68,13 @@ Work in yay's checkout, `~/.cache/yay/davinci-resolve-studio`, or a fresh
    `makepkg` stops at once with `Missing dependencies: -> patchelf` if
    `patchelf` has been removed since the last build (an orphan cleanup will do
    it). Run `sudo pacman -S --needed patchelf` to put it back.
+
+## Building once for several machines
+
+The package isn't tied to the machine that built it, so build it on the fastest
+one, copy the `.pkg.tar.zst` over and check its `sha256sum` matches. The other
+machine then needs neither the zip, `patchelf`, nor the ~39 GB of build space.
+Keep Omarchy at the same version on both.
 
 ## Two traps
 

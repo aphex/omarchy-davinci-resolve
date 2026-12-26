@@ -1,4 +1,4 @@
--- DaVinci Resolve on Omarchy 4.6: the three problems Omarchy's own rules don't cover.
+-- DaVinci Resolve on Omarchy 4.6: the problems Omarchy's own rules don't cover.
 -- Everything else (dialogs, focus, placement, dual screen) Omarchy 4.6 handles.
 
 -- No backdrop blur. Fusion's pick whip draws on a large, mostly transparent
@@ -22,3 +22,9 @@ o.window({ class = "^resolve$", title = "^resolve$" },
 -- already stops the modal pointer warp, so stay_focused buys nothing.
 o.window(".*[Rr]esolve.*", { stay_focused = false })
 
+-- Tile the main window instead of floating it; Omarchy's rule still makes it
+-- fullscreen. On a workspace using the scrolling layout, Hyprland 0.57 re-hides
+-- everything above a *floating* fullscreen window each time the layout
+-- recalculates, so right-click menus opened but were never seen, only flashing
+-- as they closed. A tiled fullscreen window keeps its menus on top.
+o.window({ class = "^resolve$", title = "^DaVinci Resolve( Studio)? - .+$" }, { float = false })

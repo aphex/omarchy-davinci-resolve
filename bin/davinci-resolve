@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Wrapper for DaVinci Resolve on Omarchy/Hyprland.
 #
-# Two things Resolve gets wrong on this machine without help:
+# Three things Resolve gets wrong without help:
 #
 # 1. Platform plugin. Resolve bundles Qt5 with only libqxcb.so -- there is no
 #    Wayland plugin in /opt/resolve/libs/plugins/platforms. Omarchy exports
@@ -15,6 +15,11 @@
 #    them at 1.5 -- Resolve's UI ends up ~33% larger than every other window.
 #    Pin QT_SCALE_FACTOR to the compositor scale of the display Resolve runs
 #    on -- see the monitor selection below.
+#
+# 3. Hybrid graphics. On a laptop whose desktop runs on the integrated GPU,
+#    Resolve's OpenGL lands there too, while its CUDA work needs the NVIDIA
+#    card. Offload GL and Vulkan to NVIDIA when both kinds of GPU are present.
+#    RESOLVE_OFFLOAD=0 turns this off, RESOLVE_OFFLOAD=1 forces it.
 
 export QT_QPA_PLATFORM=xcb
 
@@ -51,6 +56,20 @@ if [[ -n $scale ]]; then
   export QT_AUTO_SCREEN_SCALE_FACTOR=0
   export QT_ENABLE_HIGHDPI_SCALING=0
   export QT_SCALE_FACTOR=$scale
+fi
+
+# PCI vendor ids: 0x10de NVIDIA, 0x1002 AMD, 0x8086 Intel. NVIDIA-only desktops
+# don't match, so nothing changes there.
+offload=${RESOLVE_OFFLOAD:-}
+if [[ -z $offload ]]; then
+  vendors=$(cat /sys/class/drm/card*/device/vendor 2>/dev/null)
+  [[ -e /proc/driver/nvidia/version && $vendors == *0x10de* &&
+    ( $vendors == *0x1002* || $vendors == *0x8086* ) ]] && offload=1
+fi
+if [[ $offload == 1 ]]; then
+  export __NV_PRIME_RENDER_OFFLOAD=1
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+  export __VK_LAYER_NV_optimus=NVIDIA_only
 fi
 
 # GDK_SCALE=2 is exported session-wide for GTK apps; Resolve is pure Qt and a

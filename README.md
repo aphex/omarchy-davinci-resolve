@@ -4,9 +4,14 @@ The fixes DaVinci Resolve Studio still needs on Omarchy 4.6 when it's installed
 from the AUR. Most of them fail **silently**: Resolve starts and looks fine,
 but a feature is quietly missing.
 
-Tested on Omarchy 4.6.1, Hyprland 0.57.2, DaVinci Resolve Studio 21.2.1 and an
-RTX 4070 Ti SUPER, with a DaVinci Resolve Mini Panel. The full debugging
-history behind each fix is in this repo's git log.
+Tested on Omarchy 4.6.1 and Hyprland 0.57.2, on two machines:
+
+| Machine | GPU | Resolve Studio | Notes |
+| --- | --- | --- | --- |
+| Desktop | RTX 4070 Ti SUPER | 21.2.1 | Three monitors, DaVinci Resolve Mini Panel |
+| Laptop (ROG Zephyrus G14 GA402XV) | RTX 4060 + Radeon 780M | 21.2.2 | Hybrid graphics, single screen at 1.25 |
+
+The full debugging history behind each fix is in this repo's git log.
 
 ## What it fixes
 
@@ -17,6 +22,8 @@ history behind each fix is in this repo's git log.
 | Fairlight errors on every launch | `/opt/resolve/Fairlight` can't be created | Create it, owned by you |
 | Studio re-asks for the licence key | `/opt/resolve/.license` stays root-owned | Own it |
 | UI wildly over- or undersized | Qt5 picks an integer scale from physical DPI | The launcher sets `QT_SCALE_FACTOR` from Hyprland's scale |
+| On a hybrid laptop, Resolve's OpenGL can land on the integrated GPU while CUDA runs on the NVIDIA card | The desktop session runs on the integrated GPU | The launcher offloads OpenGL and Vulkan to NVIDIA when both kinds of GPU are present |
+| Right-click menus never appear, then flash for a frame on the next click | On a workspace using the scrolling layout, Hyprland hides everything above a *floating* fullscreen window, and Omarchy floats Resolve | Window rule: `float = false` on the main window (still fullscreen) |
 | With Dual Screen on, no other app can be clicked; nested dialogs fight over focus | Omarchy sets `stay_focused` on every Resolve window except a short title list | Window rule: `stay_focused = false` |
 | Fusion pick whip blurs and darkens the screen, with a stray title bar | Blur, border and 4.6 title bar on Resolve's transparent drag overlays | Window rules: no blur; no border, shadow or bar on untitled windows |
 
@@ -25,7 +32,13 @@ on **every** upgrade. A pacman hook re-applies them automatically.
 
 ## Install
 
+Install Resolve first (see [`aur/README.md`](aur/README.md)): the desktop entry
+is only set up once the package is there. On NVIDIA, install the OpenCL driver
+explicitly so pacman doesn't pick another `opencl-driver` provider:
+
 ```sh
+sudo pacman -S --needed opencl-nvidia
+sudo pacman -U davinci-resolve-studio-<version>-x86_64.pkg.tar.zst
 sudo bash install.sh
 ```
 
@@ -35,7 +48,7 @@ then runs `install-user.sh` as you. That half installs:
 
 | Installed to | What |
 | --- | --- |
-| `~/.local/bin/davinci-resolve` | Launcher wrapper: pins Qt to `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE` |
+| `~/.local/bin/davinci-resolve` | Launcher wrapper: pins Qt to `xcb`, sets `QT_SCALE_FACTOR`, drops `GDK_SCALE`, offloads to NVIDIA on hybrid laptops |
 | `~/.local/share/applications/DaVinciResolve.desktop` | Launcher entry pointed at the wrapper |
 | `~/.config/hypr/davinci-resolve.lua` | The window rules, loaded by one `require` line at the end of `hyprland.lua` |
 
@@ -46,7 +59,11 @@ The wrapper scales Resolve for the monitor in `RESOLVE_MONITOR` (default
 `DP-2`). Override that per launch with `RESOLVE_MONITOR=<name>` or set the
 factor outright with `RESOLVE_SCALE=<n>`. Qt applies one scale to every
 screen, so a session spanning monitors of different scales can only be exact
-on one of them.
+on one of them. If `RESOLVE_MONITOR` isn't connected, it uses the focused
+monitor's scale, so a laptop needs no configuration.
+
+GPU offload is automatic, and does nothing on an NVIDIA-only machine. Set
+`RESOLVE_OFFLOAD=0` to turn it off or `RESOLVE_OFFLOAD=1` to force it.
 
 ## Check
 
@@ -57,6 +74,13 @@ omarchy-resolve-fix --check
 This changes nothing and needs no privileges. It exits non-zero if anything is
 broken, including a missing pacman hook. Run it after every Resolve upgrade.
 
+To see which GPU Resolve is using, look in its log for `Selected compute API`
+(should be CUDA) and `Initialized OpenGL` (should name the NVIDIA card):
+
+```sh
+grep -E 'Selected compute API|Initialized OpenGL' ~/.local/share/DaVinciResolve/logs/ResolveDebug.txt
+```
+
 ## Upgrading Resolve
 
 Blackmagic's download sits behind a registration form, and the AUR PKGBUILD
@@ -66,6 +90,17 @@ with Resolve closed; the hook re-applies the fixes during the install.
 
 ## Known limits
 
+- **MP4s with AAC sound import with no audio and no waveform.** Resolve on Linux
+  can't decode AAC; the log fills with `Failed to decode the audio samples`.
+  Convert the sound to PCM, leaving the picture untouched, and import the copy:
+
+  ```sh
+  ffmpeg -i in.mp4 -map 0:v:0 -map 0:a -c:v copy -c:a pcm_s16le out.mov
+  ```
+
+- **Leaving fullscreen (SUPER+F) tiles Resolve** rather than floating it, a
+  side effect of the right-click menu fix. That fix hasn't been tried with
+  Dual Screen on yet.
 - **Dragging files from Folio (or any Wayland app) into the Media Pool does
   nothing.** Use Resolve's own Media browser. Hyprland builds the X11 drop
   offer for the *keyboard*-focused window, and Omarchy's `no_follow_mouse`
